@@ -1,0 +1,68 @@
+version: "3.9"
+
+# =====================================================
+# MERPUZ — Docker Compose
+# Zero-downtime deployment via rolling update
+# Rollback: docker compose up -d --scale app=0 && docker compose up -d
+# =====================================================
+
+services:
+  app:
+    image: ${IMAGE_NAME:-merpuz}:${IMAGE_TAG:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: merpuz_app
+    restart: unless-stopped
+
+    ports:
+      - "80:80"
+
+    environment:
+      - NODE_ENV=production
+
+    # Health check (zero-downtime deploy waits for healthy)
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+    # Resource limits
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 256M
+        reservations:
+          cpus: "0.25"
+          memory: 64M
+      # Zero-downtime rolling update
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+        order: start-first
+      rollback_config:
+        parallelism: 1
+        delay: 5s
+        order: start-first
+
+    labels:
+      - "app=merpuz"
+      - "version=${IMAGE_TAG:-latest}"
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    networks:
+      - merpuz_net
+
+networks:
+  merpuz_net:
+    driver: bridge
